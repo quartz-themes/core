@@ -1340,6 +1340,48 @@ describe("renamed elements", () => {
       }
     });
   });
+  test("the content reset keeps Quartz's code line-number counter scoped to each code block", () => {
+    const { main } = composeStylesheet({ app: "", theme: "" });
+    assert.match(
+      main,
+      /:where\(\.markdown-preview-view\) :where\(pre > code\) \{\n {2}counter-reset: line;\n\}/,
+    );
+  });
+  test("Quartz's numbered code blocks keep their lines unwrapped, over Obsidian's code rule", () => {
+    const app = conv('code[class*="language-"] { white-space: pre-wrap; }');
+    const appSelector = app.slice(0, app.indexOf("{")).trim();
+    const { main } = composeStylesheet({ app: "", theme: "" });
+    const unwrap = main.match(
+      /\n(:where\(\.markdown-preview-view\) code\[data-language\]\[data-line-numbers\]) \{\n {2}white-space: pre;\n\}/,
+    )?.[1];
+    assert.ok(unwrap, "the unwrap rule is emitted");
+    const spec = (sel: string) =>
+      specificity(selectorParser().astSync(sel).first);
+    const [a, b] = [spec(unwrap), spec(appSelector)];
+    assert.ok(
+      a[0] > b[0] ||
+        (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
+      `${unwrap} (${a}) outweighs ${appSelector} (${b})`,
+    );
+  });
+  test("unnumbered code blocks keep Obsidian's wrapping", () => {
+    // Quartz wraps every highlighted line in a [data-line] span, numbered or
+    // not; only showLineNumbers adds [data-line-numbers] to the code element.
+    const main = composeStylesheet({ app: "", theme: "" }).main.replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const unwrapRules = [
+      ...main.matchAll(/([^{}\n][^{}]*)\{\s*white-space: pre;\s*\}/g),
+    ]
+      .map((m) => (m[1] ?? "").trim())
+      .filter((sel) => sel.includes("code"));
+    assert.ok(unwrapRules.length > 0, "an unwrap rule is emitted");
+    for (const sel of unwrapRules) {
+      assert.match(sel, /\[data-line-numbers\]/, sel);
+      assert.doesNotMatch(sel, /\[data-line\]/, sel);
+    }
+  });
   test("code blocks' copy button is Quartz's clipboard button, same specificity", () => {
     assert.equal(
       conv(
