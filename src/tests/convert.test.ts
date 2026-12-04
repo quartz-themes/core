@@ -1258,6 +1258,35 @@ describe("renamed elements", () => {
       assert.doesNotMatch(sel, /\[data-line\]/, sel);
     }
   });
+  test("the content revert skips sized images, whose width and height attributes it would discard", () => {
+    const { main } = composeStylesheet({ app: "", theme: "" });
+    const revert = main.match(
+      /(:where\(\.markdown-preview-view\) :where\([^{]*\)) \{\n {2}all: revert;/,
+    )?.[1];
+    assert.ok(revert, "the content revert rule is emitted");
+    assert.match(revert, /[ (]img:not\(\[width\], \[height\]\)[,)]/);
+    assert.doesNotMatch(revert, /[ (]img[,)]/);
+  });
+  test("sized images revert Quartz's image styles one property at a time, never their size", () => {
+    const { main } = composeStylesheet({ app: "", theme: "" });
+    const sized = main.match(
+      /:where\(\.markdown-preview-view\) :where\(img:is\(\[width\], \[height\]\)\) \{([^}]*)\}/,
+    )?.[1];
+    assert.ok(sized, "the sized-image revert rule is emitted");
+    for (const prop of [
+      "margin",
+      "max-width",
+      "border-radius",
+      "content-visibility",
+    ])
+      assert.match(sized, new RegExp(`(^|\\s)${prop}: revert;`));
+    assert.doesNotMatch(sized, /(^|\s)(width|height|all):/);
+    assert.ok(
+      main.indexOf("img:is([width], [height])") <
+        main.indexOf(".callout.is-collapsed > .callout-content) {"),
+      "inside the revert layer, before the reset",
+    );
+  });
   test("code blocks' copy button is Quartz's clipboard button, same specificity", () => {
     assert.equal(
       conv(
