@@ -144,8 +144,10 @@ export const CONTENT_RESET = `:where(.markdown-preview-view .callout.is-collapse
    scroll. Obsidian's code rule (code[data-language] here) wraps them, which
    splits a two-digit number across rows and runs wrapped code under the
    numbers. Quartz's numbered blocks keep Quartz's unwrapped lines; the rule
-   outweighs that code rule, which follows this reset in the layer. */
-:where(.markdown-preview-view) code[data-language]:has(> [data-line]) {
+   outweighs that code rule, which follows this reset in the layer. Every
+   highlighted block has [data-line] spans, numbered or not: unnumbered blocks
+   keep Obsidian's wrapping. */
+:where(.markdown-preview-view) code[data-language][data-line-numbers] {
   white-space: pre;
 }
 /* The search button's label and a Bases table's group property are Obsidian's

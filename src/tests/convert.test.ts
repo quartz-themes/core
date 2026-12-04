@@ -1228,7 +1228,7 @@ describe("renamed elements", () => {
     const appSelector = app.slice(0, app.indexOf("{")).trim();
     const { main } = composeStylesheet({ app: "", theme: "" });
     const unwrap = main.match(
-      /\n(:where\(\.markdown-preview-view\) code\[data-language\]:has\(> \[data-line\]\)) \{\n {2}white-space: pre;\n\}/,
+      /\n(:where\(\.markdown-preview-view\) code\[data-language\]\[data-line-numbers\]) \{\n {2}white-space: pre;\n\}/,
     )?.[1];
     assert.ok(unwrap, "the unwrap rule is emitted");
     const spec = (sel: string) =>
@@ -1239,6 +1239,24 @@ describe("renamed elements", () => {
         (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
       `${unwrap} (${a}) outweighs ${appSelector} (${b})`,
     );
+  });
+  test("unnumbered code blocks keep Obsidian's wrapping", () => {
+    // Quartz wraps every highlighted line in a [data-line] span, numbered or
+    // not; only showLineNumbers adds [data-line-numbers] to the code element.
+    const main = composeStylesheet({ app: "", theme: "" }).main.replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const unwrapRules = [
+      ...main.matchAll(/([^{}\n][^{}]*)\{\s*white-space: pre;\s*\}/g),
+    ]
+      .map((m) => (m[1] ?? "").trim())
+      .filter((sel) => sel.includes("code"));
+    assert.ok(unwrapRules.length > 0, "an unwrap rule is emitted");
+    for (const sel of unwrapRules) {
+      assert.match(sel, /\[data-line-numbers\]/, sel);
+      assert.doesNotMatch(sel, /\[data-line\]/, sel);
+    }
   });
   test("code blocks' copy button is Quartz's clipboard button, same specificity", () => {
     assert.equal(
