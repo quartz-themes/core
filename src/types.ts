@@ -30,8 +30,20 @@ export interface ThemeOptions {
   styleSettings?: StyleSettingsExport | string;
   /** Obsidian CSS snippets (paths or URLs), applied after the theme like in Obsidian. */
   snippets?: string[];
-  /** Pin a community theme to a release version (e.g. `"7.7.19"`). Default: latest. */
+  /**
+   * Pin a community theme to a version (e.g. `"7.7.19"`): any version in the
+   * theme archive, or a GitHub release. Default: latest.
+   */
   version?: string;
+  /**
+   * Where community themes come from: the Obsidian theme archive
+   * (github.com/saberzero1/obsidian-theme-archive), which keeps every version
+   * of every theme, also once a theme is delisted or its repository is gone.
+   * A base URL serves a mirror of it; `false` downloads themes from their
+   * authors' repositories only. Themes the archive lacks always come from there.
+   * @default "https://raw.githubusercontent.com/saberzero1/obsidian-theme-archive/master"
+   */
+  archive?: string | false;
   /**
    * Use the theme's fonts. `false`: the theme's web fonts and font choices are
    * removed and the site's Quartz fonts (quartz.config `theme.typography`, or
