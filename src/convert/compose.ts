@@ -36,7 +36,9 @@ export const BRIDGE: Record<string, string> = {
  * rules the only author styles that apply, as in Obsidian. Custom properties
  * are unaffected by `all`. Quartz's code-block <figure> has no counterpart in
  * Obsidian (its `pre` sits in the note directly), so it doesn't get the UA's
- * 40px figure margins.
+ * 40px figure margins. Sized images (`![[a.png|96]]`) keep their width and
+ * height attributes, which `all: revert` would discard with the author
+ * styles: they revert Quartz's image styles one property at a time instead.
  *
  * Obsidian hides a folded callout's content with an inline `display: none`,
  * which only a theme's `!important` overrides; Quartz folds it to a
@@ -54,6 +56,12 @@ export const BRIDGE: Record<string, string> = {
  */
 export const CONTENT_REVERT = `:where(.markdown-preview-view) :where(p, h1, h2, h3, h4, h5, h6, a, ul, ol, li, blockquote, hr, section, table, thead, tbody, tr, th, td, code, pre, mark, strong, em, b, i, del, s, sup, sub, img:not([width], [height]), figure, figcaption, details, summary, kbd, .text-highlight, .callout, .callout-title, .callout-title-inner, .callout-content, .callout-icon, .markdown-embed, input[type="checkbox"]) {
   all: revert;
+}
+:where(.markdown-preview-view) :where(img:is([width], [height])) {
+  margin: revert;
+  max-width: revert;
+  border-radius: revert;
+  content-visibility: revert;
 }`;
 export const CONTENT_RESET = `:where(.markdown-preview-view .callout.is-collapsed > .callout-content) {
   display: none !important;
