@@ -1,8 +1,13 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
-import { convertObsidianCss } from "../convert/convert";
+import { convertObsidianCss, specificity } from "../convert/convert";
+import selectorParser from "postcss-selector-parser";
 import { resolveIcon } from "../convert/icons";
-import { bridgeCss, composeStylesheet } from "../convert/compose";
+import {
+  bridgeCss,
+  composeStylesheet,
+  CONTENT_REVERT,
+} from "../convert/compose";
 import { backdropCss } from "../convert/backdrop";
 
 const conv = (css: string, opts = {}) =>
@@ -1215,34 +1220,125 @@ describe("renamed elements", () => {
       /\.callout-icon, \.markdown-embed, input\[type="checkbox"\]\) \{\n {2}all: revert;/,
     );
   });
-  test("the content revert skips sized images, whose width and height attributes it would discard", () => {
-    const { main } = composeStylesheet({ app: "", theme: "" });
-    const revert = main.match(
-      /(:where\(\.markdown-preview-view\) :where\([^{]*\)) \{\n {2}all: revert;/,
-    )?.[1];
-    assert.ok(revert, "the content revert rule is emitted");
-    assert.match(revert, /[ (]img:not\(\[width\], \[height\]\)[,)]/);
-    assert.doesNotMatch(revert, /[ (]img[,)]/);
-  });
-  test("sized images revert Quartz's image styles one property at a time, never their size", () => {
-    const { main } = composeStylesheet({ app: "", theme: "" });
-    const sized = main.match(
-      /:where\(\.markdown-preview-view\) :where\(img:is\(\[width\], \[height\]\)\) \{([^}]*)\}/,
-    )?.[1];
-    assert.ok(sized, "the sized-image revert rule is emitted");
-    for (const prop of [
-      "margin",
-      "max-width",
-      "border-radius",
-      "content-visibility",
-    ])
-      assert.match(sized, new RegExp(`(^|\\s)${prop}: revert;`));
-    assert.doesNotMatch(sized, /(^|\s)(width|height|all):/);
-    assert.ok(
-      main.indexOf("img:is([width], [height])") <
-        main.indexOf(".callout.is-collapsed > .callout-content) {"),
-      "inside the revert layer, before the reset",
-    );
+  describe("presentational attributes", () => {
+    // Which properties the revert layer reverts on an element with these
+    // attributes, outside any other context: "all", or the reverted properties.
+    type Sel = selectorParser.Selector;
+    const matches = (
+      sel: Sel,
+      tag: string,
+      attrs: Record<string, string>,
+    ): boolean =>
+      sel.nodes.every((n) => {
+        if (n.type === "combinator") return false; // needs a context
+        if (n.type === "tag") return n.value === tag;
+        if (n.type === "universal") return true;
+        if (n.type === "attribute") {
+          if (!(n.attribute in attrs)) return false;
+          if (n.value === undefined) return true;
+          const v = attrs[n.attribute] ?? "";
+          return n.insensitive
+            ? v.toLowerCase() === n.value.toLowerCase()
+            : v === n.value;
+        }
+        if (n.type === "pseudo") {
+          const any = (n.nodes as Sel[]).some((s) => matches(s, tag, attrs));
+          if (n.value === ":not") return !any;
+          if (n.value === ":is" || n.value === ":where") return any;
+        }
+        return false;
+      });
+    const reverted = (tag: string, attrs: Record<string, string> = {}) => {
+      const out = new Set<string>();
+      for (const [, sel, body] of CONTENT_REVERT.matchAll(
+        /:where\(\.markdown-preview-view\) (:where\([^{]*\)) \{([^}]*)\}/g,
+      )) {
+        const root = selectorParser().astSync(sel!);
+        if (!root.nodes.some((s) => matches(s, tag, attrs))) continue;
+        for (const [, prop, value] of body!.matchAll(/([a-z-]+): ([^;]+);/g))
+          if (value === "revert") out.add(prop!);
+      }
+      return out;
+    };
+    const keeps = (
+      tag: string,
+      attrs: Record<string, string>,
+      props: string[],
+    ) => {
+      const r = reverted(tag, attrs);
+      assert.ok(
+        !r.has("all"),
+        `${tag} ${JSON.stringify(attrs)} isn't reverted wholesale`,
+      );
+      for (const p of props)
+        assert.ok(!r.has(p), `${tag} ${JSON.stringify(attrs)} keeps ${p}`);
+      return r;
+    };
+    test("elements without them are reverted wholesale", () => {
+      for (const tag of ["p", "h2", "ol", "li", "img", "table", "tr", "td"])
+        assert.deepEqual([...reverted(tag)], ["all"], tag);
+    });
+    test("sized images keep their size, and lose Quartz's image styles", () => {
+      const sizes: Record<string, string>[] = [
+        { width: "96" },
+        { width: "120", height: "40" },
+      ];
+      for (const attrs of sizes) {
+        const r = keeps("img", attrs, Object.keys(attrs));
+        for (const p of [
+          "margin",
+          "max-width",
+          "border-radius",
+          "content-visibility",
+        ])
+          assert.ok(r.has(p), `${JSON.stringify(attrs)} reverts ${p}`);
+      }
+      // Only the attributes it has: a width alone reverts Quartz's height.
+      assert.ok(reverted("img", { width: "96" }).has("height"));
+    });
+    test("each attribute keeps the properties it sets, and no other", () => {
+      keeps("p", { align: "center" }, ["text-align"]);
+      keeps("h3", { align: "center" }, ["text-align"]);
+      keeps("ol", { type: "a" }, ["list-style-type"]);
+      keeps("img", { align: "right", width: "60" }, [
+        "float",
+        "vertical-align",
+        "width",
+      ]);
+      const table = keeps("table", { width: "300", bgcolor: "#fc0" }, [
+        "width",
+        "background",
+      ]);
+      for (const p of ["margin", "border-collapse", "height", "color"])
+        assert.ok(table.has(p), `table reverts ${p}`);
+      keeps("tr", { bgcolor: "#fc0" }, ["background"]);
+      keeps("td", { valign: "top", width: "200" }, ["vertical-align", "width"]);
+      keeps("td", { nowrap: "" }, ["white-space"]);
+      assert.ok(
+        reverted("td", { nowrap: "" }).has("padding"),
+        "td reverts Quartz's padding",
+      );
+    });
+    test("Quartz's heading anchors keep Quartz's styles, shown on hover", () => {
+      const revert = CONTENT_REVERT.slice(0, CONTENT_REVERT.indexOf("{"));
+      assert.match(
+        revert,
+        /a:not\(:is\(h1, h2, h3, h4, h5, h6\) > a\[role="anchor"\]\)/,
+      );
+    });
+    test("all at zero specificity, inside the revert layer", () => {
+      const { main } = composeStylesheet({ app: "", theme: "" });
+      const layer = main.slice(main.indexOf("@layer qt-revert {"));
+      assert.ok(layer.indexOf(CONTENT_REVERT) > 0);
+      assert.ok(
+        layer.indexOf(CONTENT_REVERT) <
+          layer.indexOf(".callout.is-collapsed > .callout-content) {"),
+      );
+      for (const [, sel] of CONTENT_REVERT.matchAll(/^([^\s{}][^{]*)\{/gm)) {
+        const spec = specificity(selectorParser().astSync(sel!.trim()).first);
+        assert.deepEqual([...spec], [0, 0, 0], sel);
+      }
+    });
   });
   test("code blocks' copy button is Quartz's clipboard button, same specificity", () => {
     assert.equal(
