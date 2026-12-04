@@ -544,6 +544,55 @@ describe("the theme archive", () => {
     assert.equal(unreachable.css, "/* tn 1.2.3 */");
   });
 
+  test("the archive's `latest` is used without asking the repository", async () => {
+    const index = {
+      schema: 1,
+      themes: {
+        ...INDEX.themes,
+        "tokyo-night": { ...INDEX.themes["tokyo-night"], latest: "1.0.0" },
+      },
+    };
+    const calls: string[] = [];
+    const t = await resolveFrom("Tokyo Night", {
+      cacheDir,
+      fetch: mockFetch(
+        {
+          ...ARCHIVE,
+          [`${A}/index.json`]: JSON.stringify(index),
+          [registryUrl]: JSON.stringify(REGISTRY),
+        },
+        calls,
+      ),
+    });
+    assert.equal(t.css, "/* tn 1.0.0 */");
+    assert.ok(!calls.includes(tnManifest));
+  });
+
+  test("a pre-3.0 id named after its theme's repository", async () => {
+    const t = await resolveFrom("obsidian_vibrant", {
+      cacheDir,
+      fetch: mockFetch({
+        ...ARCHIVE,
+        ...files({ vibrant: [["1.0.0", "theme.css", "/* vibrant */"]] }),
+        [`${A}/index.json`]: JSON.stringify({
+          schema: 1,
+          themes: {
+            ...INDEX.themes,
+            vibrant: {
+              name: "Vibrant",
+              repo: "jameslemony/obsidian_vibrant",
+              status: "delisted",
+              repo_gone: true,
+              versions: [v("1.0.0")],
+            },
+          },
+        }),
+      }),
+    });
+    assert.equal(t.css, "/* vibrant */");
+    assert.deepEqual(t.modes, ["dark"]); // from the pre-3.0 id
+  });
+
   test("a theme whose repository is gone isn't looked for there", async () => {
     const calls: string[] = [];
     await resolveFrom("80s-neon", {

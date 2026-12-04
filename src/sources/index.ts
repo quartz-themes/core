@@ -69,6 +69,8 @@ interface ArchiveTheme {
   repos?: string[];
   status: "listed" | "delisted" | "removed" | "unlisted";
   repo_gone?: boolean;
+  /** The version Obsidian installs from its current repository (kept once the repository is gone). */
+  latest?: string;
   modes?: ("dark" | "light")[];
   /** By version number, which isn't always their order (a theme can start over at 0.1.0). */
   versions: { version: string; css: string; date?: string }[];
@@ -305,6 +307,11 @@ function findArchived(
       (_, t) => namesOf(t).some((x) => lower(x) === lower(n)),
       (id) => id === slug,
       (_, t) => namesOf(t).some((x) => slugify(x) === slug),
+      // Pre-3.0 ids of themes listed under their repository's name (`obsidian_vibrant`).
+      (_, t) =>
+        [t.repo, ...(t.repos ?? [])].some(
+          (r) => lower(r.split("/")[1] ?? "") === lower(n),
+        ),
     );
   }
   for (const test of tests) {
@@ -329,7 +336,12 @@ async function fetchArchived(
   // there (the same request and cache as a download from it). A version the
   // archive doesn't have yet comes from the repository. Without a manifest:
   // the archive's newest version.
-  let wanted = opts.version;
+  // The archive's `latest` says so without a request to the repository.
+  let wanted =
+    opts.version ??
+    (theme.latest && theme.versions.some((x) => x.version === theme.latest)
+      ? theme.latest
+      : undefined);
   if (!wanted && !theme.repo_gone) {
     const manifest = await cached(
       cache,
