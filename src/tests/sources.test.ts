@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveSnippet, resolveTheme } from "../sources";
+import { createHash } from "node:crypto";
+import {
+  ARCHIVE_URL,
+  resolveSnippet,
+  resolveTheme as resolveFrom,
+  type SourceOptions,
+} from "../sources";
+
+/** From the themes' repositories (the archive has its own tests below). */
+const resolveTheme = (spec: string, opts: SourceOptions = {}) =>
+  resolveFrom(spec, { archive: false, ...opts });
 
 const REGISTRY = [
   {
@@ -20,7 +30,11 @@ function mockFetch(files: Record<string, string>, calls: string[] = []) {
     const u = String(url);
     calls.push(u);
     const body = files[u];
-    return { ok: body !== undefined, text: async () => body ?? "" } as Response;
+    return {
+      ok: body !== undefined,
+      text: async () => body ?? "",
+      arrayBuffer: async () => new TextEncoder().encode(body ?? "").buffer,
+    } as Response;
   }) as typeof fetch;
 }
 
@@ -400,5 +414,306 @@ describe("resolveSnippet", () => {
     } finally {
       process.chdir(cwd);
     }
+  });
+});
+
+describe("the theme archive", () => {
+  let cacheDir: string;
+  beforeEach(() => {
+    cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-"));
+  });
+  const A = ARCHIVE_URL;
+  const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+  const v = (version: string, css = "theme.css", date?: string) => ({
+    version,
+    css,
+    date,
+  });
+  const INDEX = {
+    schema: 1,
+    themes: {
+      "tokyo-night": {
+        name: "Tokyo Night",
+        repo: "tcmmichaelb139/obsidian-tokyonight",
+        status: "listed",
+        modes: ["dark", "light"],
+        // 9.0.0: an early version numbered higher than today's.
+        versions: [
+          v("1.0.0", "theme.css", "2025-01-01"),
+          v("1.2.3", "theme.css", "2026-01-01"),
+          v("9.0.0", "theme.css", "2021-01-01"),
+        ],
+      },
+      "80s-neon": {
+        name: "80s Neon",
+        repo: "deathau/80s-Neon-for-Obsidian.md",
+        status: "delisted",
+        repo_gone: true,
+        versions: [v("0.0.0", "obsidian.css")],
+      },
+      "new-name": {
+        name: "New Name",
+        names: ["Old Name", "New Name"],
+        repo: "someone/new",
+        repos: ["someone/old", "someone/new"],
+        status: "listed",
+        versions: [v("2.0.0")],
+      },
+    },
+  };
+  /** Each version's stylesheet with its archive.json. */
+  const files = (themes: Record<string, [string, string, string][]>) =>
+    Object.fromEntries(
+      Object.entries(themes).flatMap(([id, vs]) =>
+        vs.flatMap(([version, file, css]) => [
+          [`${A}/themes/${id}/${version}/${file}`, css],
+          [
+            `${A}/themes/${id}/${version}/archive.json`,
+            JSON.stringify({ files: { [file]: sha(css) } }),
+          ],
+        ]),
+      ),
+    );
+  const tnManifest = raw("tcmmichaelb139/obsidian-tokyonight", "manifest.json");
+  const ARCHIVE = {
+    [`${A}/index.json`]: JSON.stringify(INDEX),
+    [tnManifest]: JSON.stringify({ version: "1.2.3" }),
+    ...files({
+      "tokyo-night": [
+        ["1.0.0", "theme.css", "/* tn 1.0.0 */"],
+        ["1.2.3", "theme.css", "/* tn 1.2.3 */"],
+      ],
+      "80s-neon": [["0.0.0", "obsidian.css", "/* neon */"]],
+      "new-name": [["2.0.0", "theme.css", "/* renamed */"]],
+    }),
+  };
+
+  test("community names: the archived copy of the version Obsidian installs", async () => {
+    const calls: string[] = [];
+    const online = { ...ARCHIVE, [registryUrl]: JSON.stringify(REGISTRY) };
+    const t = await resolveFrom("tokyo night", {
+      cacheDir,
+      fetch: mockFetch(online, calls),
+    });
+    assert.deepEqual(
+      [t.name, t.version, t.css, t.modes, t.notice],
+      ["Tokyo Night", "1.2.3", "/* tn 1.2.3 */", ["dark", "light"], undefined],
+    );
+    assert.deepEqual(calls, [
+      `${A}/index.json`,
+      registryUrl,
+      tnManifest,
+      `${A}/themes/tokyo-night/1.2.3/theme.css`,
+      `${A}/themes/tokyo-night/1.2.3/archive.json`,
+    ]);
+    // Cached: a version's files never change.
+    const again: string[] = [];
+    await resolveFrom("Tokyo Night", {
+      cacheDir,
+      fetch: mockFetch(online, again),
+    });
+    assert.deepEqual(again, []);
+  });
+
+  test("the manifest's version, when it isn't the archive's last; one the archive lacks comes from the repository", async () => {
+    const older = await resolveFrom("Tokyo Night", {
+      cacheDir,
+      fetch: mockFetch({
+        ...ARCHIVE,
+        [tnManifest]: JSON.stringify({ version: "1.0.0" }),
+      }),
+    });
+    assert.equal(older.css, "/* tn 1.0.0 */");
+    const release =
+      "https://github.com/tcmmichaelb139/obsidian-tokyonight/releases/download/1.3.0/theme.css";
+    const newer = await resolveFrom("Tokyo Night", {
+      cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-")),
+      fetch: mockFetch({
+        ...ARCHIVE,
+        [tnManifest]: JSON.stringify({ version: "1.3.0" }),
+        [registryUrl]: JSON.stringify(REGISTRY),
+        [release]: "/* 1.3.0 */",
+      }),
+    });
+    assert.equal(newer.css, "/* 1.3.0 */");
+    // No manifest (the repository unreachable, or a pre-1.0 theme): the archive's newest version.
+    const unreachable = await resolveFrom("Tokyo Night", {
+      cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-")),
+      fetch: mockFetch({ ...ARCHIVE, [tnManifest]: undefined as never }),
+    });
+    assert.equal(unreachable.css, "/* tn 1.2.3 */");
+  });
+
+  test("a theme whose repository is gone isn't looked for there", async () => {
+    const calls: string[] = [];
+    await resolveFrom("80s-neon", {
+      cacheDir,
+      fetch: mockFetch(ARCHIVE, calls),
+    });
+    assert.ok(!calls.some((u) => u.includes("deathau")));
+  });
+
+  test("any archived version can be pinned", async () => {
+    const t = await resolveFrom("Tokyo Night", {
+      cacheDir,
+      version: "1.0.0",
+      fetch: mockFetch(ARCHIVE),
+    });
+    assert.equal(t.css, "/* tn 1.0.0 */");
+  });
+
+  test("delisted themes, with their pre-3.0 ids, build from the archive with a notice", async () => {
+    const t = await resolveFrom("80s-neon", {
+      cacheDir,
+      fetch: mockFetch(ARCHIVE),
+    });
+    assert.equal(t.css, "/* neon */");
+    assert.deepEqual(t.modes, ["dark"]); // from the pre-3.0 id
+    assert.match(
+      t.notice ?? "",
+      /"80s Neon" is no longer in Obsidian's community themes/,
+    );
+  });
+
+  test("a name Obsidian's registry gives to another theme now is that theme", async () => {
+    const index = {
+      schema: 1,
+      themes: {
+        ...INDEX.themes,
+        "other-old": {
+          name: "Renamed Since",
+          names: ["Old Name", "Renamed Since"],
+          repo: "else/where",
+          status: "listed",
+          versions: [v("1.0.0")],
+        },
+      },
+    };
+    const t = await resolveFrom("Old Name", {
+      cacheDir,
+      fetch: mockFetch({
+        ...ARCHIVE,
+        ...files({ "other-old": [["1.0.0", "theme.css", "/* other */"]] }),
+        [`${A}/index.json`]: JSON.stringify(index),
+        [registryUrl]: JSON.stringify([
+          { name: "Old Name", repo: "else/where" },
+        ]),
+      }),
+    });
+    assert.deepEqual([t.name, t.css], ["Old Name", "/* other */"]);
+  });
+
+  test("earlier names and repositories find the theme", async () => {
+    for (const spec of ["Old Name", "someone/old", "SOMEONE/NEW"]) {
+      const t = await resolveFrom(spec, {
+        cacheDir,
+        fetch: mockFetch(ARCHIVE),
+      });
+      assert.equal(t.name, "New Name", spec);
+      assert.equal(t.css, "/* renamed */", spec);
+    }
+  });
+
+  test("a stylesheet that doesn't match the archive's hash isn't used", async () => {
+    const repo = "tcmmichaelb139/obsidian-tokyonight";
+    const t = await resolveFrom("Tokyo Night", {
+      cacheDir,
+      fetch: mockFetch({
+        ...ARCHIVE,
+        [`${A}/themes/tokyo-night/1.2.3/theme.css`]: "/* truncat",
+        [registryUrl]: JSON.stringify(REGISTRY),
+        [raw(repo, "manifest.json")]: JSON.stringify({ version: "1.2.3" }),
+        [`https://github.com/${repo}/releases/download/1.2.3/theme.css`]:
+          "/* release */",
+      }),
+    });
+    assert.equal(t.css, "/* release */");
+    assert.ok(
+      !fs.readdirSync(cacheDir).some((f) => f.startsWith("archive-tokyo")),
+    );
+  });
+
+  test("falls back to the theme's repository: not archived, a version it lacks, or the archive unreachable", async () => {
+    const upstream = {
+      [registryUrl]: JSON.stringify(REGISTRY),
+      [raw("catppuccin/obsidian", "theme.css")]: "/* ctp */",
+      "https://github.com/tcmmichaelb139/obsidian-tokyonight/releases/download/0.9.0/theme.css":
+        "/* 0.9.0 */",
+    };
+    const ctp = await resolveFrom("Catppuccin", {
+      cacheDir,
+      fetch: mockFetch({ ...ARCHIVE, ...upstream }),
+    });
+    assert.equal(ctp.css, "/* ctp */");
+    const old = await resolveFrom("Tokyo Night", {
+      cacheDir,
+      version: "0.9.0",
+      fetch: mockFetch({ ...ARCHIVE, ...upstream }),
+    });
+    assert.equal(old.css, "/* 0.9.0 */");
+    const offline = await resolveFrom("Catppuccin", {
+      cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-")),
+      fetch: mockFetch(upstream),
+    });
+    assert.equal(offline.css, "/* ctp */");
+    // An index this version can't read is ignored.
+    const future = await resolveFrom("Catppuccin", {
+      cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-")),
+      fetch: mockFetch({
+        ...upstream,
+        [`${A}/index.json`]: JSON.stringify({ ...INDEX, schema: 2 }),
+      }),
+    });
+    assert.equal(future.css, "/* ctp */");
+  });
+
+  test("an archived theme builds when Obsidian's registry can't be reached", async () => {
+    const t = await resolveFrom("80s Neon", {
+      cacheDir,
+      fetch: mockFetch(ARCHIVE),
+    });
+    assert.equal(t.css, "/* neon */");
+  });
+
+  test("a mirror's base URL, or none", async () => {
+    const mirror = "https://mirror.example/archive/";
+    const calls: string[] = [];
+    await resolveFrom("80s Neon", {
+      cacheDir,
+      archive: mirror,
+      fetch: mockFetch(
+        Object.fromEntries(
+          Object.entries(ARCHIVE).map(([k, b]) => [
+            k.replace(A, "https://mirror.example/archive"),
+            b,
+          ]),
+        ),
+        calls,
+      ),
+    });
+    assert.equal(calls[0], "https://mirror.example/archive/index.json");
+    const none: string[] = [];
+    await assert.rejects(
+      resolveFrom("80s-neon", {
+        cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "qt-archive-")),
+        archive: false,
+        fetch: mockFetch({ ...ARCHIVE, [registryUrl]: "[]" }, none),
+      }),
+      /not in Obsidian's community theme registry \(it was "80s Neon"/,
+    );
+    assert.ok(!none.some((u) => u.startsWith(A)));
+  });
+
+  test("unknown names suggest archived themes too", async () => {
+    await assert.rejects(
+      resolveFrom("New Nam", {
+        cacheDir,
+        fetch: mockFetch({
+          ...ARCHIVE,
+          [registryUrl]: JSON.stringify(REGISTRY),
+        }),
+      }),
+      /or the Obsidian theme archive\. Did you mean: "New Name"/,
+    );
   });
 });
