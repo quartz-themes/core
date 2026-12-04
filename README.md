@@ -31,6 +31,8 @@ plugins:
 - an id from earlier versions (`tokyo-night`, `catppuccin.frappe`), which maps to the theme plus the Style Settings preset it used.
 - `default`, for Obsidian's built-in theme (no community theme).
 
+Community themes come from the [Obsidian theme archive](https://github.com/saberzero1/obsidian-theme-archive), which keeps every version of every theme as it was published, so a site keeps building after a theme is delisted, renamed or its repository deleted (the build log says when a theme is no longer listed). While the theme's repository is there, you get the version Obsidian would install. Themes the archive lacks, or all themes with `archive: false`, are downloaded from their repositories as Obsidian does.
+
 With Style Settings and a snippet:
 
 ```yaml title="quartz.config.yaml"
@@ -52,7 +54,8 @@ plugins:
 | `mode`          | `"both" \| "light" \| "dark"` | `"both"`                      | Which mode(s) to include. With a single mode (or a theme that only has one), the dark mode toggle is hidden and the site stays in that mode.                        |
 | `styleSettings` | `object \| string`            | —                             | A Style Settings export, or the path to a JSON file holding one. Keys look like `minimal-style@@h1-color@@dark`.                                                    |
 | `snippets`      | `string[]`                    | —                             | Obsidian CSS snippets (paths or URLs), applied after the theme.                                                                                                     |
-| `version`       | `string`                      | latest                        | Pin a community theme to a release version.                                                                                                                         |
+| `version`       | `string`                      | latest                        | Pin a community theme to a version: any version in the theme archive, or a GitHub release.                                                                          |
+| `archive`       | `string \| false`             | the Obsidian theme archive    | Where community themes come from: a mirror's base URL, or `false` for the themes' own repositories only.                                                            |
 | `themeFonts`    | `boolean`                     | `true`                        | Use the theme's fonts. `false` uses your Quartz fonts (`theme.typography` or the Fonts plugin) instead. Fonts the theme bundles but never uses are always left out. |
 | `cacheDir`      | `string`                      | `.quartz-cache/quartz-themes` | Where downloaded themes are cached. Builds work offline from the cache.                                                                                             |
 | `cacheHours`    | `number`                      | `24`                          | How long before checking for a new theme version.                                                                                                                   |
