@@ -37,8 +37,7 @@ export const BRIDGE: Record<string, string> = {
  * are unaffected by `all`. Quartz's code-block <figure> has no counterpart in
  * Obsidian (its `pre` sits in the note directly), so it doesn't get the UA's
  * 40px figure margins. Sized images (`![[a.png|96]]`) keep their width and
- * height attributes, which `all: revert` would discard with the author
- * styles: they revert Quartz's image styles one property at a time instead.
+ * height attributes, as other presentational attributes (below).
  *
  * Obsidian hides a folded callout's content with an inline `display: none`,
  * which only a theme's `!important` overrides; Quartz folds it to a
@@ -54,15 +53,203 @@ export const BRIDGE: Record<string, string> = {
  * inherit their text styles, as Obsidian's divs do, not Quartz's heading and
  * highlight styles.
  */
-export const CONTENT_REVERT = `:where(.markdown-preview-view) :where(p, h1, h2, h3, h4, h5, h6, a, ul, ol, li, blockquote, hr, section, table, thead, tbody, tr, th, td, code, pre, mark, strong, em, b, i, del, s, sup, sub, img:not([width], [height]), figure, figcaption, details, summary, kbd, .text-highlight, .callout, .callout-title, .callout-title-inner, .callout-content, .callout-icon, .markdown-embed, input[type="checkbox"]) {
+/**
+ * HTML's presentational attributes (`<p align>`, `<ol type>`, `<img width>`,
+ * `<table bgcolor>`, …) style an element as author rules of zero specificity,
+ * which `all: revert` would discard with Quartz's styles. An element with one
+ * of these attributes isn't reverted wholesale: Quartz's styles on it are
+ * reverted one property at a time, every property but those its attributes
+ * set. Works in every browser, without `attr()`. An attribute still loses to a
+ * Quartz rule that sets the same property (`th` text-align, `td` padding over
+ * `cellpadding`), as on plain Quartz.
+ */
+export const PRESENTATIONAL_HINTS: {
+  tags: string[];
+  attrs: Record<string, string[]>;
+}[] = [
+  {
+    tags: ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+    attrs: { align: ["text-align"] },
+  },
+  { tags: ["ul", "ol", "li"], attrs: { type: ["list-style-type"] } },
+  {
+    tags: ["img"],
+    attrs: {
+      width: ["width"],
+      height: ["height"],
+      align: ["float", "vertical-align"],
+      border: ["border"],
+    },
+  },
+  {
+    tags: ["table"],
+    attrs: {
+      width: ["width"],
+      height: ["height"],
+      bgcolor: ["background"],
+      background: ["background"],
+      border: ["border"],
+      cellspacing: ["border-spacing"],
+      align: ["float"],
+    },
+  },
+  {
+    tags: ["thead", "tbody", "tr"],
+    attrs: {
+      height: ["height"],
+      bgcolor: ["background"],
+      background: ["background"],
+      align: ["text-align"],
+      valign: ["vertical-align"],
+    },
+  },
+  {
+    tags: ["th", "td"],
+    attrs: {
+      width: ["width"],
+      height: ["height"],
+      bgcolor: ["background"],
+      background: ["background"],
+      align: ["text-align"],
+      valign: ["vertical-align"],
+      nowrap: ["white-space"],
+      // A bordered table's cells are bordered too.
+      'table[border]:not([border="0"]) > * > tr > *': ["border"],
+    },
+  },
+];
+/** Every property Quartz's base styles set on these elements in a note. */
+const QUARTZ_CONTENT_PROPERTIES = [
+  "background",
+  "border",
+  "border-collapse",
+  "border-radius",
+  "border-spacing",
+  "color",
+  "content-visibility",
+  "display",
+  "fill",
+  "float",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "height",
+  "line-height",
+  "list-style-type",
+  "margin",
+  "max-width",
+  "min-width",
+  "opacity",
+  "overflow-wrap",
+  "padding",
+  "text-align",
+  "text-decoration",
+  "text-wrap",
+  "transform",
+  "transition",
+  "vertical-align",
+  "white-space",
+  "width",
+];
+const condition = (key: string) => (/^[a-z-]+$/.test(key) ? `[${key}]` : key);
+const hintsOf = (group: (typeof PRESENTATIONAL_HINTS)[number]) =>
+  Object.keys(group.attrs).map(condition).join(", ");
+const hinted = (tag: string) =>
+  PRESENTATIONAL_HINTS.find((g) => g.tags.includes(tag));
+
+/** One rule per set of attributes that keep a property, as few as it takes. */
+function presentationalRevert() {
+  const rules: string[] = [];
+  for (const group of PRESENTATIONAL_HINTS) {
+    const byKeepers = new Map<string, string[]>();
+    for (const prop of QUARTZ_CONTENT_PROPERTIES) {
+      const keepers = Object.entries(group.attrs)
+        .filter(([, props]) => props.includes(prop))
+        .map(([key]) => condition(key))
+        .join(", ");
+      byKeepers.set(keepers, [...(byKeepers.get(keepers) ?? []), prop]);
+    }
+    const tags =
+      group.tags.length === 1 ? group.tags[0] : `:is(${group.tags.join(", ")})`;
+    for (const [keepers, props] of byKeepers) {
+      // Kept wherever the element is hinted at all: nothing to revert.
+      if (keepers === hintsOf(group)) continue;
+      rules.push(
+        `:where(.markdown-preview-view) :where(${tags}:is(${hintsOf(group)})${keepers ? `:not(${keepers})` : ""}) {\n${props.map((p) => `  ${p}: revert;`).join("\n")}\n}`,
+      );
+    }
+  }
+  // A centred table's auto margins, which Quartz's table margin would override.
+  rules.push(
+    `:where(.markdown-preview-view) :where(table[align="center" i]) {\n  margin-inline: auto;\n}`,
+  );
+  return rules.join("\n");
+}
+
+const REVERTED = [
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "a",
+  "ul",
+  "ol",
+  "li",
+  "blockquote",
+  "hr",
+  "section",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "th",
+  "td",
+  "code",
+  "pre",
+  "mark",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "del",
+  "s",
+  "sup",
+  "sub",
+  "img",
+  "figure",
+  "figcaption",
+  "details",
+  "summary",
+  "kbd",
+  ".text-highlight",
+  ".callout",
+  ".callout-title",
+  ".callout-title-inner",
+  ".callout-content",
+  ".callout-icon",
+  ".markdown-embed",
+  'input[type="checkbox"]',
+];
+/** Quartz's heading anchor links, which Obsidian lacks, keep Quartz's styles
+ * (shown only while the heading is hovered). */
+const QUARTZ_ONLY = {
+  a: ':is(h1, h2, h3, h4, h5, h6) > a[role="anchor"]',
+} as Record<string, string>;
+const revertedSelector = (tag: string) => {
+  const group = hinted(tag);
+  const not = [QUARTZ_ONLY[tag], group && hintsOf(group)]
+    .filter(Boolean)
+    .join(", ");
+  return not ? `${tag}:not(${not})` : tag;
+};
+
+export const CONTENT_REVERT = `:where(.markdown-preview-view) :where(${REVERTED.map(revertedSelector).join(", ")}) {
   all: revert;
 }
-:where(.markdown-preview-view) :where(img:is([width], [height])) {
-  margin: revert;
-  max-width: revert;
-  border-radius: revert;
-  content-visibility: revert;
-}`;
+${presentationalRevert()}`;
 export const CONTENT_RESET = `:where(.markdown-preview-view .callout.is-collapsed > .callout-content) {
   display: none !important;
 }
