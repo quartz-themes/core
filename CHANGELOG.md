@@ -1,3 +1,30 @@
+## 3.3.0
+
+### Minor Changes
+
+- Community themes come from the Obsidian theme archive
+  (github.com/saberzero1/obsidian-theme-archive), so a site keeps building when a theme is
+  removed from the community list or its repository disappears. The archive's latest version of
+  the theme is used, or `version` pins one. Downloads are checked against the archive's sha256
+  checksums. Themes are looked up by the community list's repository first, then by name, so
+  pre-3.0 ids named after a repository still resolve. A delisted or removed theme builds with a
+  notice. If the archive can't be reached, themes come from the theme's own GitHub repository as
+  before. The new `archive` option takes another archive URL, or `false` to skip the archive.
+
+### Patch Changes
+
+- Images with a set size (`![[image.png|96]]`, `<img width>`) keep their size under themes,
+  without Quartz's image margins and rounded corners.
+- Code blocks with line numbers count their lines again (1, 2, 3, … instead of 1 on every line),
+  keep a two-digit number on one row, and scroll long lines instead of wrapping them under the
+  numbers. Code blocks without line numbers still wrap, as in Obsidian.
+- HTML presentational attributes in notes apply under themes, in every browser: `align` on
+  paragraphs, headings and images, table `width`, `height`, `bgcolor` and `border`, and cell
+  `width`, `valign` and `nowrap`. Theme and app CSS still override them, as in Obsidian.
+- Quartz's heading link icons show only while the heading is hovered, as on plain Quartz,
+  instead of next to every heading.
+- A theme URL ending in `.css` is fetched, not read as a local path.
+
 ## 3.2.1
 
 ### Patch Changes
