@@ -97,8 +97,10 @@ export const QuartzTheme: AsyncTransformerPlugin<
     cacheDir: options.cacheDir,
     cacheTtl: (options.cacheHours ?? 24) * 60 * 60 * 1000,
     version: options.version,
+    archive: options.archive,
   };
   const theme = await resolveTheme(spec, sourceOpts);
+  if (theme.notice) log(theme.notice);
   const snippets = await Promise.all(
     (options.snippets ?? []).map((s) => resolveSnippet(s, sourceOpts)),
   );
