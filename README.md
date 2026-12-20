@@ -68,7 +68,8 @@ The theme's real CSS is kept — hover states, media queries, `:has()`, and the 
 - Obsidian's layout wrappers are removed from selectors without changing specificity, so overrides (including Style Settings) resolve exactly as in Obsidian;
 - body classes (`.theme-dark`, Style Settings toggles, `.is-mobile`) are evaluated at build time;
 - Obsidian's own reading-view stylesheet ships with the plugin, so the variables themes set (`--h1-color`, `--callout-border-width`, …) take effect;
-- malformed CSS is recovered the way a browser does; rules Quartz's minifier rejects are passed through unchanged in a separate stylesheet.
+- malformed CSS is recovered the way a browser does; rules Quartz's minifier rejects are passed through unchanged in a separate stylesheet;
+- fonts the theme embeds are moved into separate files, and each gets a metric-adjusted local fallback (Arial, Times New Roman or Courier New, scaled with `size-adjust` and the font's ascent, descent and line gap, measured from the embedded file), so text keeps its place while the font loads instead of shifting when it swaps in.
 
 Everything is placed in `@layer obsidian`, above Quartz's own styles. Page layout stays Quartz's.
 

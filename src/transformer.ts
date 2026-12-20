@@ -14,6 +14,7 @@ import type {
   QuartzTransformerPluginInstance,
 } from "@quartz-community/types";
 import { convertTheme, extractFontData } from "./convert";
+import { addFallbackFonts } from "./convert/fallback-fonts";
 import { resolveSnippet, resolveTheme } from "./sources";
 import type { StyleSettingsExport, ThemeOptions } from "./types";
 
@@ -159,6 +160,7 @@ export const QuartzTheme: AsyncTransformerPlugin<
     "fonts",
   );
   const assets: StaticAsset[] = [];
+  const fontFiles = new Map<string, Uint8Array>();
   const hash = (data: Uint8Array) =>
     crypto.createHash("sha256").update(data).digest("hex").slice(0, 20);
   const extract = (css: string) => {
@@ -168,11 +170,20 @@ export const QuartzTheme: AsyncTransformerPlugin<
       const file = path.join(fontDir, f.name);
       if (!fs.existsSync(file)) fs.writeFileSync(file, f.data);
       assets.push({ from: file, to: `${FONT_ASSET_DIR}/${f.name}` });
+      fontFiles.set(f.name, f.data);
     }
     return out.css;
   };
-  const main = extract(result.main);
-  const raw = result.raw && extract(result.raw);
+  // Metric-adjusted local fallbacks, so the embedded fonts swap in without
+  // shifting the layout (convert/fallback-fonts.ts).
+  const withFallbacks = async (css: string) => {
+    const out = await addFallbackFonts(css, fontFiles);
+    if (out.families.length)
+      log(`metric-adjusted fallbacks for ${out.families.join(", ")}`);
+    return out.css;
+  };
+  const main = await withFallbacks(extract(result.main));
+  const raw = result.raw && (await withFallbacks(extract(result.raw)));
   if (assets.length)
     log(
       `${assets.length} embedded fonts moved to static/plugins/${FONT_ASSET_DIR}`,
