@@ -1,3 +1,14 @@
+## 3.4.0
+
+### Minor Changes
+
+- A theme's embedded fonts no longer shift the page when they finish loading. Each embedded
+  font family gets a local fallback font (Arial, Times New Roman or Courier New, or their
+  Liberation and Croscore equivalents) sized to the font's own metrics, measured from the font
+  file, so text first renders at the web font's size and doesn't reflow when the web font
+  arrives. The fallback goes right after the family wherever the theme names it. Matches the
+  font fallbacks of Quartz 5.6.
+
 ## 3.3.0
 
 ### Minor Changes
